@@ -18,10 +18,14 @@
 
   <!-- Header Sederhana -->
   <header class="bg-emerald-700 text-white p-4 shadow no-print">
-    <div class="max-w-3xl mx-auto flex justify-between items-center">
+    <div class="max-w-3xl mx-auto flex flex-wrap justify-between items-center gap-2">
       <div>
         <h1 class="text-lg md:text-xl font-bold tracking-wide">Layanan Pembiayaan</h1>
-        <p class="text-xs text-emerald-100">Simulasi, Pengajuan & Pantau Tagihan Peserta</p>
+        <p class="text-xs text-emerald-100">Simulasi, Pengajuan, Pembayaran & Pantau Tagihan Peserta</p>
+      </div>
+      <div id="badge-sesi-peserta" class="hidden items-center gap-2 bg-emerald-800/90 border border-emerald-500 px-3 py-1.5 rounded-lg text-xs">
+        <span>Login: <strong id="label-sesi-hp">-</strong></span>
+        <button type="button" onclick="keluarAreaPeserta()" class="underline text-emerald-200 hover:text-white font-semibold">Keluar</button>
       </div>
     </div>
   </header>
@@ -63,6 +67,31 @@
           <p class="font-bold underline">( .............................. )</p>
         </div>
       </div>
+    </section>
+
+    <!-- AREA CETAK LAPORAN PDF RIWAYAT PEMBAYARAN PESERTA -->
+    <section id="area-cetak-riwayat" class="hidden print-only bg-white p-6 md:p-8 rounded-xl shadow-md border-2 border-slate-800">
+      <div class="flex justify-between items-start border-b-2 border-slate-800 pb-4 mb-5 no-print">
+        <div>
+          <span class="bg-slate-200 text-slate-800 text-xs font-bold px-2.5 py-1 rounded">LAPORAN RIWAYAT</span>
+          <h2 class="text-lg font-bold text-slate-800 mt-1">Laporan Riwayat Pembayaran Siap Cetak PDF</h2>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="window.print()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-4 py-2 rounded-lg text-sm">
+            Cetak / Simpan PDF
+          </button>
+          <button type="button" onclick="tutupCetakRiwayat()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-lg text-sm">
+            Tutup
+          </button>
+        </div>
+      </div>
+
+      <div class="text-center border-b pb-3 mb-5">
+        <h3 class="text-xl font-bold uppercase tracking-wide">Laporan Riwayat Pembayaran Angsuran</h3>
+        <p class="text-xs text-slate-500 mt-0.5" id="lap-pdf-tanggal"></p>
+      </div>
+
+      <div id="lap-pdf-isi" class="space-y-4 text-sm"></div>
     </section>
 
     <!-- BAGIAN 1: SIMULASI 2 MODE & PENGAJUAN -->
@@ -200,26 +229,89 @@
       </div>
     </section>
 
-    <!-- BAGIAN 2: CEK TAGIHAN & RIWAYAT ANGSURAN (6 DIGIT TERAKHIR NO. HP, BEBAS PASTE DARI WA) -->
-    <section class="bg-white p-5 md:p-6 rounded-xl shadow-sm border border-slate-200 no-print">
+    <!-- BAGIAN 2: AREA PESERTA (LOGIN 6 DIGIT TERAKHIR NO. HP, BAYAR & UPLOAD BUKTI, CETAK PDF RIWAYAT) -->
+    <section id="area-peserta" class="bg-white p-5 md:p-6 rounded-xl shadow-sm border border-slate-200 no-print">
       <div class="border-b pb-3 mb-4">
-        <h2 class="text-lg font-bold text-slate-800">2. Cek Status & Kartu Angsuran Peserta</h2>
-        <p class="text-xs text-slate-500 mt-0.5">Ketik atau <strong>paste langsung</strong> nomor WA / 6 digit terakhir Anda (tanda strip <code>-</code>, <code>+</code>, dan spasi otomatis dihapus).</p>
+        <h2 class="text-lg font-bold text-slate-800">2. Area Peserta (Login 6 Digit Terakhir No. HP)</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Masuk menggunakan <strong>6 digit terakhir</strong> nomor HP/WA terdaftar untuk melihat tagihan, <strong>bayar & upload bukti transfer</strong>, serta <strong>cetak laporan PDF riwayat pembayaran</strong>.</p>
       </div>
 
+      <!-- Form Login 6 Digit Akhir No. HP -->
       <form id="form-cek-peserta" class="flex flex-col sm:flex-row gap-2">
         <input type="text" id="input-no-hp" required
           class="flex-1 border rounded-lg p-2.5 text-lg font-bold tracking-widest text-center sm:text-left focus:border-emerald-600 focus:outline-none"
           placeholder="Paste No. WA atau ketik 6 digit akhir">
         <button type="submit" id="btn-cek"
           class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-5 py-2.5 rounded-lg transition">
-          Lihat Tagihan Saya
+          Masuk Area Peserta
         </button>
       </form>
       <p class="text-[11px] text-slate-400 mt-1.5">Bisa langsung paste dari WA (misal <code>+62 812-3456-7890</code> atau <code>56-7890</code>), otomatis diambil 6 angka terakhir: <strong>567890</strong>.</p>
 
-      <!-- Hasil Pencarian Tagihan Peserta -->
+      <!-- Menu Navigasi di Dalam Area Peserta -->
+      <div id="menu-area-peserta" class="hidden mt-5 pt-4 border-t flex flex-wrap gap-2">
+        <button type="button" id="subtab-btn-tagihan" onclick="gantiSubTabPeserta('TAGIHAN')"
+          class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-emerald-700 text-white transition">
+          Tagihan & Riwayat
+        </button>
+        <button type="button" id="subtab-btn-bayar" onclick="gantiSubTabPeserta('BAYAR')"
+          class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          Bayar & Upload Bukti
+        </button>
+        <button type="button" onclick="cetakLaporanRiwayatPdf()"
+          class="ml-auto px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-900 text-white transition">
+          Cetak Laporan PDF Riwayat
+        </button>
+      </div>
+
+      <!-- SUB-MENU A: DAFTAR TAGIHAN & RIWAYAT PEMBAYARAN -->
       <div id="hasil-peserta" class="mt-6 space-y-6 hidden"></div>
+
+      <!-- SUB-MENU B: BAYAR & UPLOAD BUKTI TRANSFER KE GOOGLE DRIVE -->
+      <div id="panel-bayar-bukti" class="hidden mt-6 space-y-5">
+        <form id="form-upload-bukti" class="p-4 sm:p-5 bg-slate-50 border-2 border-emerald-500 rounded-xl space-y-4">
+          <div class="border-b pb-2">
+            <h3 class="font-bold text-base text-emerald-900">Konfirmasi Pembayaran & Upload Bukti Transfer</h3>
+            <p class="text-xs text-slate-500">Bukti gambar dikompres otomatis lalu disimpan ke Google Drive. Tagihan akan terpotong setelah diverifikasi admin.</p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold mb-1">Pilih Pembiayaan Aktif *</label>
+            <select id="bayar-pembiayaan-id" required onchange="sinkronSaranNominalBayar()"
+              class="w-full border rounded-lg p-2.5 text-sm bg-white font-medium"></select>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1">Nominal Transfer (Rp) *</label>
+              <input type="number" id="bayar-nominal" required min="1" step="any"
+                class="w-full border rounded-lg p-2.5 text-sm bg-white font-bold" placeholder="Contoh: 500000">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">Foto / Screenshot Bukti Transfer *</label>
+              <input type="file" id="bayar-file" accept="image/*" required
+                class="w-full border rounded-lg p-2 text-xs bg-white file:mr-2 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-emerald-50 file:text-emerald-800 file:font-semibold">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold mb-1">Catatan (Opsional)</label>
+            <input type="text" id="bayar-catatan"
+              class="w-full border rounded-lg p-2 text-sm bg-white" placeholder="Contoh: Transfer angsuran bulan ke-2 a.n. Budi">
+          </div>
+
+          <button type="submit" id="btn-kirim-bukti"
+            class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3 rounded-lg text-sm transition">
+            Kirim Konfirmasi & Upload Bukti
+          </button>
+        </form>
+
+        <!-- Riwayat Pengiriman Bukti Transfer Peserta -->
+        <div>
+          <h4 class="font-bold text-xs uppercase tracking-wider text-slate-600 mb-2">Status Konfirmasi / Upload Bukti Anda</h4>
+          <div id="daftar-konfirmasi-peserta" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
     </section>
 
   </main>
@@ -234,6 +326,8 @@
     // ==========================================
     const SUPABASE_URL = 'https://mipdtnqhzgojqrnutodz.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_7O0KknrfEv8I_izNN6AvQA_dY5JCHnw';
+    // Ganti dengan URL Web App Google Apps Script Anda (berakhiran /exec)
+    const GAS_UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbxvW2I9xqMD-bOTlHFqq3LUBroVrxN4_DWco6cxg6zQW3Am0wOWFEneYoSnZnr0YSld/exec';
 
     const db = SUPABASE_URL.startsWith('http') ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
@@ -241,7 +335,10 @@
     let config = { pembulatan_angsuran: 1000 };
     let hasilTerakhir = null;
 
-    // Hapus semua karakter non-angka (-, +, spasi, titik, dll)
+    // State Sesi Area Peserta
+    let enamDigitAktif = '';
+    let dataPesertaAktif = []; // [{ pembiayaan, riwayat, konfirmasi }]
+
     const bersihkanNomorHp = (teks) => (teks || '').replace(/\D/g, '');
 
     const rupiah = (angka) => {
@@ -261,10 +358,8 @@
       return 10000;
     }
 
-    // Bersihkan karakter non-angka DULU sebelum memotong 6 digit terakhir (aman untuk paste dari WA)
     const inputCekHp = document.getElementById('input-no-hp');
     function formatInputEnamDigit(e) {
-      // Ambil teks asli (jika event paste, baca langsung dari clipboard agar tidak terpotong)
       let mentah = e.target.value;
       if (e.type === 'paste' && e.clipboardData) {
         e.preventDefault();
@@ -285,6 +380,43 @@
 
     function tutupCetakPengajuan() {
       document.getElementById('area-cetak-pengajuan').classList.add('hidden');
+    }
+
+    function tutupCetakRiwayat() {
+      document.getElementById('area-cetak-riwayat').classList.add('hidden');
+    }
+
+    function keluarAreaPeserta() {
+      enamDigitAktif = '';
+      dataPesertaAktif = [];
+      inputCekHp.value = '';
+      document.getElementById('badge-sesi-peserta').classList.add('hidden');
+      document.getElementById('menu-area-peserta').classList.add('hidden');
+      document.getElementById('hasil-peserta').classList.add('hidden');
+      document.getElementById('hasil-peserta').innerHTML = '';
+      document.getElementById('panel-bayar-bukti').classList.add('hidden');
+      document.getElementById('area-cetak-riwayat').classList.add('hidden');
+    }
+
+    function gantiSubTabPeserta(tab) {
+      const btnTagihan = document.getElementById('subtab-btn-tagihan');
+      const btnBayar = document.getElementById('subtab-btn-bayar');
+      const panelTagihan = document.getElementById('hasil-peserta');
+      const panelBayar = document.getElementById('panel-bayar-bukti');
+
+      if (tab === 'BAYAR') {
+        btnBayar.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-emerald-700 text-white transition';
+        btnTagihan.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+        panelTagihan.classList.add('hidden');
+        panelBayar.classList.remove('hidden');
+        isiDropdownPembiayaanBayar();
+        renderDaftarKonfirmasiPeserta();
+      } else {
+        btnTagihan.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-emerald-700 text-white transition';
+        btnBayar.className = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+        panelBayar.classList.add('hidden');
+        panelTagihan.classList.remove('hidden');
+      }
     }
 
     function gantiMode(mode) {
@@ -574,24 +706,19 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    // Cari Data Tagihan Berdasarkan 6 Digit Terakhir No. HP (Abaikan -, +, spasi, dll)
-    document.getElementById('form-cek-peserta').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    // Muat Ulang Data Area Peserta Berdasarkan 6 Digit Terakhir No. HP
+    async function muatDataAreaPeserta(enamDigit, pertahankanSubTab = false) {
       if (!db) return alert('Sistem belum terhubung ke database.');
 
-      const enamDigit = bersihkanNomorHp(document.getElementById('input-no-hp').value).slice(-6);
       const wadah = document.getElementById('hasil-peserta');
       const btn = document.getElementById('btn-cek');
 
-      if (enamDigit.length !== 6) {
-        alert('Harap masukkan atau paste nomor yang memiliki minimal 6 digit angka.');
-        return;
-      }
-
       btn.disabled = true;
-      btn.textContent = 'Mencari...';
-      wadah.classList.remove('hidden');
-      wadah.innerHTML = `<div class="text-center text-sm text-slate-500 py-4">Sedang mencari data...</div>`;
+      btn.textContent = 'Memuat...';
+      if (!pertahankanSubTab) {
+        wadah.classList.remove('hidden');
+        wadah.innerHTML = `<div class="text-center text-sm text-slate-500 py-4">Sedang memuat data peserta...</div>`;
+      }
 
       const { data: semuaData, error } = await db
         .from('pembiayaan')
@@ -599,9 +726,10 @@
         .order('created_at', { ascending: false });
 
       btn.disabled = false;
-      btn.textContent = 'Lihat Tagihan Saya';
+      btn.textContent = 'Masuk Area Peserta';
 
       if (error) {
+        wadah.classList.remove('hidden');
         wadah.innerHTML = `<div class="p-4 bg-rose-50 text-rose-700 rounded-lg text-sm">Terjadi kesalahan: ${error.message}</div>`;
         return;
       }
@@ -612,6 +740,10 @@
       });
 
       if (listPembiayaan.length === 0) {
+        document.getElementById('menu-area-peserta').classList.add('hidden');
+        document.getElementById('badge-sesi-peserta').classList.add('hidden');
+        document.getElementById('panel-bayar-bukti').classList.add('hidden');
+        wadah.classList.remove('hidden');
         wadah.innerHTML = `
           <div class="p-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-sm">
             Data tidak ditemukan untuk 6 digit akhir <strong>${enamDigit}</strong>. Pastikan angka yang dimasukkan sesuai dengan 6 angka paling belakang nomor HP yang didaftarkan.
@@ -619,6 +751,12 @@
         return;
       }
 
+      enamDigitAktif = enamDigit;
+      document.getElementById('label-sesi-hp').textContent = `***${enamDigit}`;
+      document.getElementById('badge-sesi-peserta').classList.remove('hidden');
+      document.getElementById('menu-area-peserta').classList.remove('hidden');
+
+      const paketData = [];
       wadah.innerHTML = '';
 
       for (const item of listPembiayaan) {
@@ -627,6 +765,23 @@
           .select('*')
           .eq('pembiayaan_id', item.id)
           .order('angsuran_ke', { ascending: true });
+
+        let konfirmasi = [];
+        const { data: dataKonf, error: errKonf } = await db
+          .from('konfirmasi_bayar')
+          .select('*')
+          .eq('pembiayaan_id', item.id)
+          .order('created_at', { ascending: false });
+
+        if (!errKonf && dataKonf) {
+          konfirmasi = dataKonf;
+        }
+
+        paketData.push({
+          pembiayaan: item,
+          riwayat: riwayat || [],
+          konfirmasi
+        });
 
         const sudahDibayar = Number(item.total_tagihan) - Number(item.sisa_tagihan);
         const angsuranAkhir = item.tenor > 1
@@ -650,6 +805,12 @@
             `).join('')
           : `<tr><td colspan="3" class="p-4 text-center text-slate-400 text-xs">Belum ada pembayaran angsuran yang tercatat.</td></tr>`;
 
+        const tombolAksiKartu = item.status === 'AKTIF'
+          ? `<button type="button" onclick="bukaFormBayarUntuk('${item.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
+               Bayar & Upload Bukti
+             </button>`
+          : '';
+
         wadah.innerHTML += `
           <div class="border-2 border-slate-200 rounded-xl overflow-hidden">
             <div class="bg-slate-800 text-white p-4 flex flex-wrap justify-between items-center gap-2">
@@ -657,7 +818,10 @@
                 <div class="text-xs text-slate-300">Nama Peserta</div>
                 <div class="font-bold text-base">${item.nama_pemohon}</div>
               </div>
-              <div>${badgeStatus}</div>
+              <div class="flex items-center gap-2">
+                ${tombolAksiKartu}
+                ${badgeStatus}
+              </div>
             </div>
 
             <div class="p-4 bg-slate-50 grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm border-b">
@@ -709,7 +873,249 @@
           </div>
         `;
       }
+
+      dataPesertaAktif = paketData;
+
+      if (!pertahankanSubTab) {
+        gantiSubTabPeserta('TAGIHAN');
+      } else {
+        isiDropdownPembiayaanBayar();
+        renderDaftarKonfirmasiPeserta();
+      }
+    }
+
+    document.getElementById('form-cek-peserta').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const enamDigit = bersihkanNomorHp(document.getElementById('input-no-hp').value).slice(-6);
+      if (enamDigit.length !== 6) {
+        alert('Harap masukkan atau paste nomor yang memiliki minimal 6 digit angka.');
+        return;
+      }
+      await muatDataAreaPeserta(enamDigit, false);
     });
+
+    function bukaFormBayarUntuk(pembiayaanId) {
+      gantiSubTabPeserta('BAYAR');
+      const select = document.getElementById('bayar-pembiayaan-id');
+      if (select) {
+        select.value = pembiayaanId;
+        sinkronSaranNominalBayar();
+      }
+      document.getElementById('area-peserta').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function isiDropdownPembiayaanBayar() {
+      const select = document.getElementById('bayar-pembiayaan-id');
+      const aktifList = dataPesertaAktif
+        .map(p => p.pembiayaan)
+        .filter(item => item.status === 'AKTIF' && Number(item.sisa_tagihan) > 0);
+
+      if (aktifList.length === 0) {
+        select.innerHTML = `<option value="">-- Tidak ada tagihan aktif --</option>`;
+        document.getElementById('bayar-nominal').value = '';
+        return;
+      }
+
+      select.innerHTML = aktifList.map(item =>
+        `<option value="${item.id}">${item.nama_pemohon} — Sisa: ${rupiah(item.sisa_tagihan)} (Angsuran: ${rupiah(item.angsuran_per_bulan)})</option>`
+      ).join('');
+      sinkronSaranNominalBayar();
+    }
+
+    function sinkronSaranNominalBayar() {
+      const id = document.getElementById('bayar-pembiayaan-id').value;
+      const ditemukan = dataPesertaAktif.find(p => p.pembiayaan.id === id);
+      if (!ditemukan) return;
+      const saran = Math.min(Number(ditemukan.pembiayaan.angsuran_per_bulan), Number(ditemukan.pembiayaan.sisa_tagihan));
+      document.getElementById('bayar-nominal').value = saran;
+    }
+
+    // Kompres gambar di browser sebelum dikirim ke Google Apps Script
+    function kompresGambarKeBase64(file, maxLebar = 1000, kualitas = 0.75) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            let lebar = img.width;
+            let tinggi = img.height;
+            if (lebar > maxLebar) {
+              tinggi = Math.round((tinggi * maxLebar) / lebar);
+              lebar = maxLebar;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = lebar;
+            canvas.height = tinggi;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, lebar, tinggi);
+            const dataUrl = canvas.toDataURL('image/jpeg', kualitas);
+            const base64 = dataUrl.split(',')[1];
+            resolve({ base64, mimeType: 'image/jpeg' });
+          };
+          img.onerror = () => reject(new Error('Gagal membaca gambar bukti transfer.'));
+          img.src = ev.target.result;
+        };
+        reader.onerror = () => reject(new Error('Gagal membuka file.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Submit Upload Bukti Transfer ke Google Apps Script & Simpan ke Supabase
+    document.getElementById('form-upload-bukti').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!db) return alert('Sistem belum terhubung ke database.');
+      if (!GAS_UPLOAD_URL || !GAS_UPLOAD_URL.startsWith('http')) {
+        return alert('URL Web App Google Apps Script belum dipasang pada kode peserta.html.');
+      }
+
+      const pembiayaanId = document.getElementById('bayar-pembiayaan-id').value;
+      const nominal = parseFloat(document.getElementById('bayar-nominal').value);
+      const fileInput = document.getElementById('bayar-file');
+      const catatan = document.getElementById('bayar-catatan').value.trim();
+
+      if (!pembiayaanId) return alert('Pilih pembiayaan aktif terlebih dahulu.');
+      if (isNaN(nominal) || nominal <= 0) return alert('Nominal transfer tidak valid.');
+      if (!fileInput.files || fileInput.files.length === 0) return alert('Pilih foto atau screenshot bukti transfer.');
+
+      const btn = document.getElementById('btn-kirim-bukti');
+      btn.disabled = true;
+      btn.textContent = 'Mengompres & Mengupload Bukti...';
+
+      try {
+        const file = fileInput.files[0];
+        const { base64, mimeType } = await kompresGambarKeBase64(file);
+        const namaFileUnik = `bukti_${pembiayaanId.slice(0, 8)}_${Date.now()}.jpg`;
+
+        // Kirim sebagai text/plain untuk menghindari preflight CORS pada Google Apps Script Web App
+        const res = await fetch(GAS_UPLOAD_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            fileName: namaFileUnik,
+            mimeType,
+            base64
+          })
+        });
+
+        const hasilGas = await res.json();
+        if (hasilGas.status !== 'success' || !hasilGas.fileUrl) {
+          throw new Error(hasilGas.message || 'Gagal mengunggah bukti ke Google Drive.');
+        }
+
+        const { error: errDb } = await db.from('konfirmasi_bayar').insert([{
+          pembiayaan_id: pembiayaanId,
+          nominal_transfer: nominal,
+          bukti_url: hasilGas.fileUrl,
+          catatan: catatan || null,
+          status: 'MENUNGGU_VERIFIKASI'
+        }]);
+
+        if (errDb) {
+          throw new Error('Bukti masuk ke Drive, namun gagal menyimpan catatan ke database: ' + errDb.message);
+        }
+
+        alert('Bukti pembayaran berhasil dikirim dan menunggu verifikasi admin!');
+        document.getElementById('form-upload-bukti').reset();
+        await muatDataAreaPeserta(enamDigitAktif, true);
+      } catch (err) {
+        alert('Gagal mengirim bukti bayar: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Kirim Konfirmasi & Upload Bukti';
+      }
+    });
+
+    function renderDaftarKonfirmasiPeserta() {
+      const wadah = document.getElementById('daftar-konfirmasi-peserta');
+      const semuaKonf = [];
+
+      dataPesertaAktif.forEach(p => {
+        (p.konfirmasi || []).forEach(k => {
+          semuaKonf.push({ ...k, nama_pemohon: p.pembiayaan.nama_pemohon });
+        });
+      });
+
+      semuaKonf.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+      if (semuaKonf.length === 0) {
+        wadah.innerHTML = `<div class="p-3 bg-slate-50 border rounded-lg text-slate-400">Belum ada konfirmasi bukti transfer yang dikirim.</div>`;
+        return;
+      }
+
+      wadah.innerHTML = semuaKonf.map(k => {
+        let badge = '<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">MENUNGGU VERIFIKASI</span>';
+        if (k.status === 'DISETUJUI' || k.status === 'TERVERIFIKASI') {
+          badge = '<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">TERVERIFIKASI</span>';
+        } else if (k.status === 'DITOLAK') {
+          badge = '<span class="bg-rose-100 text-rose-800 px-2 py-0.5 rounded font-bold">DITOLAK</span>';
+        }
+        const tgl = k.created_at ? new Date(k.created_at).toLocaleDateString('id-ID') : '-';
+        return `
+          <div class="p-3 bg-white border rounded-lg flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <div class="font-bold text-slate-800">${rupiah(k.nominal_transfer)} <span class="font-normal text-slate-500">(${k.nama_pemohon} • ${tgl})</span></div>
+              ${k.catatan ? `<div class="text-slate-500 mt-0.5">${k.catatan}</div>` : ''}
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="${k.bukti_url}" target="_blank" rel="noopener noreferrer" class="underline text-emerald-700 font-semibold">Lihat Bukti</a>
+              ${badge}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Cetak Laporan PDF Riwayat Pembayaran Peserta
+    function cetakLaporanRiwayatPdf() {
+      if (!dataPesertaAktif || dataPesertaAktif.length === 0) {
+        return alert('Silakan login area peserta dengan 6 digit terakhir No. HP terlebih dahulu.');
+      }
+
+      const areaLap = document.getElementById('area-cetak-riwayat');
+      areaLap.classList.remove('hidden');
+      document.getElementById('lap-pdf-tanggal').textContent =
+        'Dicetak pada: ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+
+      document.getElementById('lap-pdf-isi').innerHTML = dataPesertaAktif.map(({ pembiayaan: item, riwayat }) => {
+        const totalMasuk = riwayat.reduce((acc, r) => acc + Number(r.jumlah_bayar || 0), 0);
+        const baris = riwayat.length > 0
+          ? riwayat.map(r => `
+              <tr>
+                <td class="border p-2 text-center font-semibold">Ke-${r.angsuran_ke}</td>
+                <td class="border p-2 text-center">${r.tanggal_bayar}</td>
+                <td class="border p-2 text-right font-bold">${rupiah(r.jumlah_bayar)}</td>
+              </tr>
+            `).join('')
+          : `<tr><td colspan="3" class="border p-3 text-center text-slate-400">Belum ada riwayat pembayaran angsuran.</td></tr>`;
+
+        return `
+          <div class="border rounded-lg p-4 space-y-3 break-inside-avoid">
+            <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded border">
+              <div><strong>Nama Peserta:</strong> ${item.nama_pemohon}</div>
+              <div><strong>Status:</strong> ${item.status}</div>
+              <div><strong>Plafon Pokok:</strong> ${rupiah(item.plafon)}</div>
+              <div><strong>Tenor:</strong> ${item.tenor} Bulan</div>
+              <div><strong>Total Tagihan:</strong> ${rupiah(item.total_tagihan)}</div>
+              <div><strong>Sisa Tagihan:</strong> ${rupiah(item.sisa_tagihan)}</div>
+              <div><strong>Angsuran / Bulan:</strong> ${rupiah(item.angsuran_per_bulan)}</div>
+              <div><strong>Total Terbayar:</strong> ${rupiah(totalMasuk)}</div>
+            </div>
+            <table class="w-full border-collapse border text-xs">
+              <thead>
+                <tr class="bg-slate-100">
+                  <th class="border p-2 text-center">Angsuran</th>
+                  <th class="border p-2 text-center">Tanggal Bayar</th>
+                  <th class="border p-2 text-right">Nominal Bayar</th>
+                </tr>
+              </thead>
+              <tbody>${baris}</tbody>
+            </table>
+          </div>
+        `;
+      }).join('');
+
+      window.print();
+    }
 
     initSimulasi();
   </script>

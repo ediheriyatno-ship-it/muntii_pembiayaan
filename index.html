@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin - Aplikasi Pembiayaan</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      .print-only { display: block !important; }
+      body { background: white; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans">
+
+  <!-- Navigasi Utama -->
+  <nav class="bg-emerald-700 text-white p-4 shadow no-print">
+    <div class="max-w-5xl mx-auto flex flex-wrap justify-between items-center gap-4">
+      <div class="flex items-center gap-3">
+        <h1 class="text-xl font-bold tracking-wide">Sistem Pembiayaan (Admin)</h1>
+        <a href="peserta.html" target="_blank" class="text-xs bg-emerald-800 hover:bg-emerald-900 border border-emerald-500 px-2.5 py-1 rounded">
+          Buka Halaman Peserta ↗
+        </a>
+      </div>
+      <div class="flex flex-wrap gap-2 text-sm">
+        <button onclick="bukaTab('pengajuan')" class="tab-btn bg-emerald-900 px-3 py-2 rounded font-medium" id="btn-pengajuan">1. Input & Kalkulator</button>
+        <button onclick="bukaTab('angsuran')" class="tab-btn hover:bg-emerald-600 px-3 py-2 rounded font-medium relative" id="btn-angsuran">
+          2. Buku Angsuran
+          <span id="badge-pending" class="hidden ml-1 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+        <button onclick="bukaTab('laporan')" class="tab-btn hover:bg-emerald-600 px-3 py-2 rounded font-medium" id="btn-laporan">3. Laporan & Cetak</button>
+        <button onclick="bukaTab('pengaturan')" class="tab-btn hover:bg-emerald-600 px-3 py-2 rounded font-medium" id="btn-pengaturan">4. Pengaturan %</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="max-w-5xl mx-auto p-4 mt-4">
+
+    <!-- PERINGATAN OTOMATIS JIKA TABEL SQL BELUM DIBUAT / DIUPDATE -->
+    <div id="alert-setup" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 mb-6 rounded shadow no-print">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h3 class="font-bold text-amber-800">Database Perlu Disesuaikan / Belum Terhubung</h3>
+          <p class="text-sm text-amber-700 mt-1" id="alert-pesan">Silakan jalankan kode SQL di menu <strong>SQL Editor</strong> Supabase Anda.</p>
+        </div>
+        <button onclick="salinSQL()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded text-sm whitespace-nowrap">
+          Salin Kode SQL
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 1: INPUT & KALKULATOR -->
+    <section id="tab-pengajuan" class="tab-content bg-white p-6 rounded-lg shadow no-print">
+      <h2 class="text-lg font-bold mb-4 border-b pb-2">Pengajuan & Simulasi Pembiayaan Baru</h2>
+      <div class="grid md:grid-cols-2 gap-6">
+        <form id="form-pengajuan" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium mb-1">Nama Pemohon</label>
+            <input type="text" id="nama_pemohon" required class="w-full border rounded p-2" placeholder="Contoh: Budi Santoso">
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">No. HP / WhatsApp (Bisa langsung paste dari WA)</label>
+            <input type="text" id="no_hp" required class="w-full border rounded p-2 font-mono" placeholder="Contoh: +62 812-3456-7890">
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Plafon Pembiayaan (Rp)</label>
+            <input type="number" id="plafon" required min="1" step="any" value="5000000" oninput="hitungSimulasi()" class="w-full border rounded p-2 font-bold text-lg" placeholder="Masukkan nominal detail">
+            <p class="text-[11px] text-slate-500 mt-1">Admin otomatis: ≥5jt = Rp50rb | >1jt = Rp25rb | ≤1jt = Rp10rb</p>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Tenor (Bulan)</label>
+            <input type="number" id="tenor" required min="1" max="120" step="1" value="12" oninput="hitungSimulasi()" class="w-full border rounded p-2 font-bold">
+            <div class="flex flex-wrap gap-1.5 mt-1.5" id="opsi-tenor-cepat"></div>
+          </div>
+          <button type="submit" id="btn-simpan-pengajuan" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded">
+            Simpan & Aktifkan Pembiayaan
+          </button>
+        </form>
+
+        <!-- Kotak Hasil Simulasi Otomatis -->
+        <div class="bg-slate-50 border rounded-lg p-5 flex flex-col justify-between">
+          <div>
+            <h3 class="font-bold text-slate-700 mb-3">Rincian Simulasi (Otomatis)</h3>
+            <div class="space-y-2 text-sm">
+              <div class="flex justify-between"><span>Skema Margin Aktif:</span> <strong id="sim-persen">1.5% / bulan</strong></div>
+              <div class="flex justify-between"><span>Pokok Pembiayaan:</span> <span id="sim-pokok">Rp 0</span></div>
+              <div class="flex justify-between"><span>Total Margin (<span id="sim-keterangan-margin">12 bln</span>):</span> <span id="sim-margin">Rp 0</span></div>
+              <div class="flex justify-between"><span>Biaya Admin (Otomatis):</span> <span id="sim-admin">Rp 0</span></div>
+              <hr class="my-2">
+              <div class="flex justify-between text-base font-bold text-slate-800"><span>Total Tagihan:</span> <span id="sim-total">Rp 0</span></div>
+            </div>
+          </div>
+          <div class="mt-6 bg-emerald-100 border border-emerald-300 p-4 rounded text-center">
+            <span class="text-xs uppercase tracking-wider text-emerald-800 font-semibold" id="sim-label-angsuran">Angsuran per Bulan (Bln 1 - 11)</span>
+            <div id="sim-angsuran" class="text-2xl font-extrabold text-emerald-800 mt-1">Rp 0</div>
+            <div id="sim-angsuran-akhir" class="text-xs text-emerald-900 mt-1.5 font-medium"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BUKU ANGSURAN & ACC PENGAJUAN -->
+    <section id="tab-angsuran" class="tab-content hidden bg-white p-6 rounded-lg shadow no-print">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-4 border-b pb-2">
+        <div>
+          <h2 class="text-lg font-bold">Daftar Pengajuan, Pembiayaan & Angsuran</h2>
+          <p class="text-xs text-slate-500">Klik tombol <strong>ACC</strong> pada jajaran aksi untuk menyetujui pengajuan peserta.</p>
+        </div>
+        <button onclick="muatDataPembiayaan()" class="text-sm bg-slate-200 hover:bg-slate-300 px-3 py-1.5 rounded font-medium">Muat Ulang</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left border-collapse">
+          <thead class="bg-slate-100 border-b">
+            <tr>
+              <th class="p-3">Nasabah</th>
+              <th class="p-3">Plafon & Skema</th>
+              <th class="p-3">Angsuran/Bln</th>
+              <th class="p-3">Sisa Tagihan</th>
+              <th class="p-3">Status</th>
+              <th class="p-3 text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tabel-pembiayaan" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: LAPORAN & CETAK STRUK -->
+    <section id="tab-laporan" class="tab-content hidden bg-white p-6 rounded-lg shadow">
+      <div class="no-print">
+        <h2 class="text-lg font-bold mb-4 border-b pb-2">Ringkasan Laporan Keuangan (Status Aktif & Lunas)</h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <div class="bg-blue-50 border border-blue-200 p-4 rounded">
+            <div class="text-xs text-blue-700 font-semibold">TOTAL PLAFON TERSALURKAN</div>
+            <div id="lap-plafon" class="text-xl font-bold text-blue-900 mt-1">Rp 0</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 p-4 rounded">
+            <div class="text-xs text-emerald-700 font-semibold">TOTAL SUDAH TERTAGIH</div>
+            <div id="lap-tertagih" class="text-xl font-bold text-emerald-900 mt-1">Rp 0</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 p-4 rounded">
+            <div class="text-xs text-amber-700 font-semibold">SISA PIUTANG BERJALAN</div>
+            <div id="lap-piutang" class="text-xl font-bold text-amber-900 mt-1">Rp 0</div>
+          </div>
+        </div>
+
+        <!-- Pemilih Peserta Siap Cetak -->
+        <div class="bg-slate-50 border border-slate-200 p-4 rounded-lg mb-6">
+          <label class="block text-sm font-bold text-slate-700 mb-2">Pilih Peserta untuk Dicetak Rincian / Kartu Angsurannya:</label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <select id="pilih-cetak-nasabah" onchange="pilihDariDropdownCetak()" class="flex-1 border rounded-lg p-2.5 text-sm bg-white font-medium">
+              <option value="">-- Pilih Nama Peserta --</option>
+            </select>
+            <button type="button" onclick="window.print()" id="btn-print-atas" disabled class="bg-slate-800 disabled:bg-slate-300 hover:bg-slate-900 text-white px-4 py-2.5 rounded-lg text-sm font-bold">
+              Cetak / Simpan PDF
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Area Khusus Cetak Struk / Akad Nasabah (Tanpa Persentase) -->
+      <div id="area-cetak" class="hidden print-only border p-6 rounded bg-white">
+        <div class="text-center border-b pb-3 mb-4">
+          <h3 class="text-xl font-bold uppercase">Bukti Rincian Pembiayaan & Angsuran</h3>
+          <p class="text-xs text-slate-500" id="cetak-tanggal"></p>
+        </div>
+        <div id="cetak-detail" class="space-y-2 text-sm mb-4"></div>
+        <h4 class="font-bold text-sm border-b pb-1 mb-2">Riwayat Pembayaran Angsuran:</h4>
+        <table class="w-full text-xs border-collapse border">
+          <thead>
+            <tr class="bg-slate-100">
+              <th class="border p-2">Angsuran Ke</th>
+              <th class="border p-2">Tanggal Bayar</th>
+              <th class="border p-2">Nominal</th>
+            </tr>
+          </thead>
+          <tbody id="cetak-riwayat"></tbody>
+        </table>
+        <div class="mt-6 flex justify-end no-print">
+          <button onclick="window.print()" class="bg-slate-800 text-white px-4 py-2 rounded text-sm font-bold">Cetak Sekarang (Print / PDF)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PENGATURAN PERSENTASE -->
+    <section id="tab-pengaturan" class="tab-content hidden bg-white p-6 rounded-lg shadow max-w-lg mx-auto no-print">
+      <h2 class="text-lg font-bold mb-4 border-b pb-2">Pengaturan Persentase & Pembulatan</h2>
+      <form id="form-pengaturan" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-1">Metode Perhitungan Persentase</label>
+          <select id="set-tipe-margin" onchange="ubahLabelPengaturan()" class="w-full border rounded p-2 bg-white font-semibold">
+            <option value="BULANAN">Persentase per Bulan (Dikalikan Tenor)</option>
+            <option value="KESELURUHAN">Persentase Keseluruhan (Total Tenor)</option>
+          </select>
+          <p class="text-xs text-slate-500 mt-1" id="ket-tipe-margin">
+            Contoh Bulanan: 1,5% × 12 bulan = total margin 18%.
+          </p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Nilai Persentase Margin (%)</label>
+          <input type="number" step="any" min="0" id="set-persen" required class="w-full border rounded p-2 font-bold">
+        </div>
+        <div class="bg-slate-50 border rounded p-3 text-xs text-slate-600 space-y-1">
+          <div class="font-bold text-slate-700">Ketentuan Biaya Admin Bertingkat (Otomatis):</div>
+          <div>• Plafon ≥ Rp 5.000.000 → <strong>Rp 50.000</strong></div>
+          <div>• Plafon &gt; Rp 1.000.000 s/d &lt; Rp 5.000.000 → <strong>Rp 25.000</strong></div>
+          <div>• Plafon ≤ Rp 1.000.000 → <strong>Rp 10.000</strong></div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Pembulatan Angsuran ke Atas (Angka Sulit)</label>
+          <select id="set-pembulatan" class="w-full border rounded p-2 bg-white">
+            <option value="1">Tanpa Pembulatan (Sesuai Pecahan)</option>
+            <option value="100">Ke Atas Kelipatan Rp 100</option>
+            <option value="500">Ke Atas Kelipatan Rp 500</option>
+            <option value="1000" selected>Ke Atas Kelipatan Rp 1.000</option>
+            <option value="5000">Ke Atas Kelipatan Rp 5.000</option>
+          </select>
+          <p class="text-xs text-slate-500 mt-1">Selisih pembulatan otomatis mengurangi nominal angsuran bulan terakhir.</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Tombol Cepat Tenor (pisahkan dengan koma)</label>
+          <input type="text" id="set-tenor" required class="w-full border rounded p-2" placeholder="3,6,12,24">
+        </div>
+        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded">
+          Simpan Pengaturan ke Database
+        </button>
+      </form>
+    </section>
+
+  </main>
+
+  <!-- MODAL EDIT DATA NASABAH -->
+  <div id="modal-edit" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 no-print">
+    <div class="bg-white rounded-lg shadow-lg max-w-md w-full p-6">
+      <h3 class="text-lg font-bold border-b pb-2 mb-4">Edit Data Pembiayaan</h3>
+      <form id="form-edit" class="space-y-4">
+        <input type="hidden" id="edit-id">
+        <div>
+          <label class="block text-sm font-medium mb-1">Nama Pemohon</label>
+          <input type="text" id="edit-nama" required class="w-full border rounded p-2">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">No. HP / WhatsApp (Bisa langsung paste dari WA)</label>
+          <input type="text" id="edit-hp" class="w-full border rounded p-2 font-mono">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Tanggal Akad</label>
+          <input type="date" id="edit-tanggal" required class="w-full border rounded p-2">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Status</label>
+          <select id="edit-status" class="w-full border rounded p-2 bg-white">
+            <option value="MENUNGGU_ACC">MENUNGGU ACC</option>
+            <option value="AKTIF">AKTIF</option>
+            <option value="LUNAS">LUNAS</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="tutupModalEdit()" class="bg-slate-200 hover:bg-slate-300 px-4 py-2 rounded text-sm font-medium">Batal</button>
+          <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm font-bold">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // KONFIGURASI SUPABASE (GANTI DENGAN MILIK ANDA)
+    // ==========================================
+    const SUPABASE_URL = 'https://mxkwnmstjtmgtdmpczcu.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_0X2O2DuMHQJP2WV3OZVBWw_c0dfxw3P';
+
+    const SQL_SETUP = `-- Jalankan SQL ini di Supabase SQL Editor
+CREATE TABLE IF NOT EXISTS pengaturan (
+  id INT PRIMARY KEY DEFAULT 1,
+  tipe_margin TEXT NOT NULL DEFAULT 'BULANAN',
+  persen_margin NUMERIC(5,2) NOT NULL DEFAULT 1.50,
+  biaya_admin NUMERIC(15,2) NOT NULL DEFAULT 50000,
+  pembulatan_angsuran INT NOT NULL DEFAULT 1000,
+  tenor_tersedia TEXT NOT NULL DEFAULT '3,6,12,24'
+);
+
+ALTER TABLE pengaturan ADD COLUMN IF NOT EXISTS tipe_margin TEXT NOT NULL DEFAULT 'BULANAN';
+ALTER TABLE pengaturan ADD COLUMN IF NOT EXISTS pembulatan_angsuran INT NOT NULL DEFAULT 1000;
+
+INSERT INTO pengaturan (id, tipe_margin, persen_margin, biaya_admin, pembulatan_angsuran, tenor_tersedia)
+VALUES (1, 'BULANAN', 1.50, 50000, 1000, '3,6,12,24')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS pembiayaan (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  nama_pemohon TEXT NOT NULL,
+  no_hp TEXT,
+  plafon NUMERIC(15,2) NOT NULL,
+  tenor INT NOT NULL,
+  tipe_margin TEXT NOT NULL DEFAULT 'BULANAN',
+  persen_margin NUMERIC(5,2) NOT NULL,
+  biaya_admin NUMERIC(15,2) NOT NULL,
+  total_tagihan NUMERIC(15,2) NOT NULL,
+  angsuran_per_bulan NUMERIC(15,2) NOT NULL,
+  sisa_tagihan NUMERIC(15,2) NOT NULL,
+  status TEXT DEFAULT 'MENUNGGU_ACC',
+  tanggal_akad DATE DEFAULT CURRENT_DATE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE pembiayaan ADD COLUMN IF NOT EXISTS tipe_margin TEXT NOT NULL DEFAULT 'BULANAN';
+ALTER TABLE pembiayaan ALTER COLUMN status SET DEFAULT 'MENUNGGU_ACC';
+
+CREATE TABLE IF NOT EXISTS angsuran (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pembiayaan_id UUID REFERENCES pembiayaan(id) ON DELETE CASCADE,
+  angsuran_ke INT NOT NULL,
+  jumlah_bayar NUMERIC(15,2) NOT NULL,
+  tanggal_bayar DATE DEFAULT CURRENT_DATE
+);
+
+ALTER TABLE pengaturan DISABLE ROW LEVEL SECURITY;
+ALTER TABLE pembiayaan DISABLE ROW LEVEL SECURITY;
+ALTER TABLE angsuran DISABLE ROW LEVEL SECURITY;
+
+GRANT ALL ON TABLE pengaturan TO anon, authenticated;
+GRANT ALL ON TABLE pembiayaan TO anon, authenticated;
+GRANT ALL ON TABLE angsuran TO anon, authenticated;`;
+
+    let db = null;
+    let config = { tipe_margin: 'BULANAN', persen_margin: 1.5, pembulatan_angsuran: 1000, tenor_tersedia: '3,6,12,24' };
+    let dataPembiayaan = [];
+
+    const bersihkanNomorHp = (teks) => (teks || '').replace(/\D/g, '');
+
+    function pasangPembersihHp(idInput) {
+      const el = document.getElementById(idInput);
+      const handler = (e) => {
+        let mentah = e.target.value;
+        if (e.type === 'paste' && e.clipboardData) {
+          e.preventDefault();
+          mentah = e.clipboardData.getData('text');
+        }
+        e.target.value = bersihkanNomorHp(mentah);
+      };
+      el.addEventListener('paste', handler);
+      el.addEventListener('input', handler);
+    }
+    pasangPembersihHp('no_hp');
+    pasangPembersihHp('edit-hp');
+
+    const rupiah = (angka) => {
+      const num = Number(angka) || 0;
+      const adaDesimal = num % 1 !== 0;
+      return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        minimumFractionDigits: adaDesimal ? 2 : 0,
+        maximumFractionDigits: 2
+      }).format(num);
+    };
+
+    function hitungBiayaAdmin(plafon) {
+      if (plafon >= 5000000) return 50000;
+      if (plafon > 1000000) return 25000;
+      return 10000;
+    }
+
+    function salinSQL() {
+      navigator.clipboard.writeText(SQL_SETUP);
+      alert('Kode SQL berhasil disalin! Tempel dan klik Run di SQL Editor Supabase Anda.');
+    }
+
+    function ubahLabelPengaturan() {
+      const tipe = document.getElementById('set-tipe-margin').value;
+      const ket = document.getElementById('ket-tipe-margin');
+      if (tipe === 'KESELURUHAN') {
+        ket.innerHTML = 'Contoh Keseluruhan: Isi <strong>30</strong> untuk tenor 12 bulan = total margin langsung <strong>30%</strong> dari plafon (tidak dikali 12).';
+      } else {
+        ket.innerHTML = 'Contoh Bulanan: Isi <strong>1.5</strong> untuk tenor 12 bulan = 1,5% × 12 bulan = total margin <strong>18%</strong>.';
+      }
+    }
+
+    function pilihTenorCepat(bulan) {
+      document.getElementById('tenor').value = bulan;
+      hitungSimulasi();
+    }
+
+    if (SUPABASE_URL.startsWith('http')) {
+      db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    } else {
+      document.getElementById('alert-setup').classList.remove('hidden');
+      document.getElementById('alert-pesan').innerHTML = 'URL & Publishable Key Supabase belum diisi di dalam file <code>index.html</code>.';
+    }
+
+    function tampilkanPanelTab(namaTab) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('bg-emerald-900'));
+      document.getElementById('tab-' + namaTab).classList.remove('hidden');
+      document.getElementById('btn-' + namaTab).classList.add('bg-emerald-900');
+    }
+
+    function bukaTab(namaTab) {
+      tampilkanPanelTab(namaTab);
+      if (namaTab === 'angsuran' || namaTab === 'laporan') {
+        muatDataPembiayaan();
+      }
+    }
+
+    // 1. Muat Pengaturan dari Database
+    async function muatPengaturan() {
+      renderTombolTenor();
+      hitungSimulasi();
+      if (!db) return;
+
+      const { data, error } = await db.from('pengaturan').select('*').eq('id', 1).maybeSingle();
+      if (error) {
+        document.getElementById('alert-setup').classList.remove('hidden');
+        return;
+      }
+      if (data) {
+        document.getElementById('alert-setup').classList.add('hidden');
+        config = {
+          tipe_margin: data.tipe_margin || 'BULANAN',
+          persen_margin: data.persen_margin,
+          pembulatan_angsuran: data.pembulatan_angsuran || 1000,
+          tenor_tersedia: data.tenor_tersedia || '3,6,12,24'
+        };
+        document.getElementById('set-tipe-margin').value = config.tipe_margin;
+        document.getElementById('set-persen').value = config.persen_margin;
+        document.getElementById('set-pembulatan').value = config.pembulatan_angsuran;
+        document.getElementById('set-tenor').value = config.tenor_tersedia;
+        ubahLabelPengaturan();
+        renderTombolTenor();
+        hitungSimulasi();
+      }
+      cekBadgePending();
+    }
+
+    function renderTombolTenor() {
+      const wadah = document.getElementById('opsi-tenor-cepat');
+      wadah.innerHTML = config.tenor_tersedia.split(',').map(t => {
+        const b = t.trim();
+        return `<button type="button" onclick="pilihTenorCepat(${b})" class="text-xs bg-slate-100 hover:bg-emerald-100 border px-2 py-0.5 rounded">${b} bln</button>`;
+      }).join('');
+    }
+
+    async function cekBadgePending() {
+      if (!db) return;
+      const { count } = await db.from('pembiayaan').select('*', { count: 'exact', head: true }).eq('status', 'MENUNGGU_ACC');
+      const badge = document.getElementById('badge-pending');
+      if (count && count > 0) {
+        badge.textContent = count;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    // Simpan Pengaturan
+    document.getElementById('form-pengaturan').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!db) return alert('Isi URL & Key Supabase terlebih dahulu!');
+      const payload = {
+        id: 1,
+        tipe_margin: document.getElementById('set-tipe-margin').value,
+        persen_margin: parseFloat(document.getElementById('set-persen').value),
+        pembulatan_angsuran: parseInt(document.getElementById('set-pembulatan').value),
+        tenor_tersedia: document.getElementById('set-tenor').value
+      };
+      const { error } = await db.from('pengaturan').upsert(payload);
+      if (!error) {
+        alert('Pengaturan berhasil diperbarui!');
+        muatPengaturan();
+      } else {
+        alert('Gagal menyimpan: ' + error.message);
+      }
+    });
+
+    // 2. Kalkulator Simulasi Real-Time
+    function hitungSimulasi() {
+      const plafon = parseFloat(document.getElementById('plafon').value) || 0;
+      const tenor = Math.max(1, parseInt(document.getElementById('tenor').value) || 1);
+      const tipe = config.tipe_margin || 'BULANAN';
+      const persen = parseFloat(config.persen_margin) || 0;
+      const admin = hitungBiayaAdmin(plafon);
+      const kelipatan = parseInt(config.pembulatan_angsuran) || 1000;
+
+      let totalMargin = 0;
+      if (tipe === 'KESELURUHAN') {
+        totalMargin = plafon * (persen / 100);
+        document.getElementById('sim-persen').textContent = `${persen}% (Keseluruhan)`;
+        document.getElementById('sim-keterangan-margin').textContent = `Total ${tenor} bln`;
+      } else {
+        totalMargin = plafon * (persen / 100) * tenor;
+        document.getElementById('sim-persen').textContent = `${persen}% / bulan`;
+        document.getElementById('sim-keterangan-margin').textContent = `${tenor} bln × ${persen}%`;
+      }
+
+      const totalTagihan = Number((plafon + totalMargin + admin).toFixed(2));
+      const angsuranMurni = totalTagihan / tenor;
+
+      let angsuranBulanan = kelipatan > 1
+        ? Math.ceil((angsuranMurni - 0.0001) / kelipatan) * kelipatan
+        : Number(angsuranMurni.toFixed(2));
+
+      if (tenor > 1 && angsuranBulanan * (tenor - 1) >= totalTagihan) {
+        angsuranBulanan = Number(angsuranMurni.toFixed(2));
+      }
+
+      const angsuranTerakhir = tenor > 1
+        ? Number((totalTagihan - (angsuranBulanan * (tenor - 1))).toFixed(2))
+        : totalTagihan;
+
+      document.getElementById('sim-pokok').textContent = rupiah(plafon);
+      document.getElementById('sim-margin').textContent = rupiah(totalMargin);
+      document.getElementById('sim-admin').textContent = rupiah(admin);
+      document.getElementById('sim-total').textContent = rupiah(totalTagihan);
+      document.getElementById('sim-angsuran').textContent = rupiah(angsuranBulanan);
+
+      if (tenor > 1 && Math.abs(angsuranTerakhir - angsuranBulanan) > 0.01) {
+        document.getElementById('sim-label-angsuran').textContent = `Angsuran Bln 1 s/d ${tenor - 1} (Dibulatkan)`;
+        document.getElementById('sim-angsuran-akhir').textContent = `Angsuran terakhir (ke-${tenor}): ${rupiah(angsuranTerakhir)}`;
+      } else {
+        document.getElementById('sim-label-angsuran').textContent = `Angsuran per Bulan`;
+        document.getElementById('sim-angsuran-akhir').textContent = ``;
+      }
+
+      return { plafon, tenor, tipe, persen, admin, totalTagihan, angsuranBulanan, angsuranTerakhir };
+    }
+
+    // Simpan Pengajuan Baru dari Admin
+    document.getElementById('form-pengajuan').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!db) return alert('Isi URL & Key Supabase terlebih dahulu!');
+      const btn = document.getElementById('btn-simpan-pengajuan');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+
+      const sim = hitungSimulasi();
+      const noHpBersih = bersihkanNomorHp(document.getElementById('no_hp').value);
+
+      if (noHpBersih.length < 6) {
+        btn.disabled = false;
+        btn.textContent = 'Simpan & Aktifkan Pembiayaan';
+        return alert('Nomor HP harus memiliki minimal 6 digit angka.');
+      }
+
+      const payload = {
+        nama_pemohon: document.getElementById('nama_pemohon').value,
+        no_hp: noHpBersih,
+        plafon: sim.plafon,
+        tenor: sim.tenor,
+        tipe_margin: sim.tipe,
+        persen_margin: sim.persen,
+        biaya_admin: sim.admin,
+        total_tagihan: sim.totalTagihan,
+        angsuran_per_bulan: sim.angsuranBulanan,
+        sisa_tagihan: sim.totalTagihan,
+        status: 'AKTIF'
+      };
+
+      const { error } = await db.from('pembiayaan').insert([payload]);
+      btn.disabled = false;
+      btn.textContent = 'Simpan & Aktifkan Pembiayaan';
+
+      if (!error) {
+        alert('Data pembiayaan berhasil disimpan!');
+        document.getElementById('form-pengajuan').reset();
+        document.getElementById('plafon').value = 5000000;
+        document.getElementById('tenor').value = 12;
+        hitungSimulasi();
+        bukaTab('angsuran');
+      } else {
+        alert('Gagal menyimpan: ' + error.message);
+      }
+    });
+
+    // 3. Muat Daftar Pembiayaan & Laporan
+    async function muatDataPembiayaan() {
+      if (!db) return;
+      const { data, error } = await db.from('pembiayaan').select('*').order('created_at', { ascending: false });
+      const tbody = document.getElementById('tabel-pembiayaan');
+      const selectCetak = document.getElementById('pilih-cetak-nasabah');
+      const idTerpilihSebelumnya = selectCetak ? selectCetak.value : '';
+
+      if (error) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-rose-600">Error: ${error.message}</td></tr>`;
+        return;
+      }
+      if (!data || data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">Belum ada data pembiayaan.</td></tr>`;
+        if (selectCetak) selectCetak.innerHTML = `<option value="">-- Belum Ada Data Peserta --</option>`;
+        document.getElementById('lap-plafon').textContent = rupiah(0);
+        document.getElementById('lap-tertagih').textContent = rupiah(0);
+        document.getElementById('lap-piutang').textContent = rupiah(0);
+        cekBadgePending();
+        return;
+      }
+
+      data.sort((a, b) => (a.status === 'MENUNGGU_ACC' ? -1 : 1) - (b.status === 'MENUNGGU_ACC' ? -1 : 1));
+      dataPembiayaan = data;
+      tbody.innerHTML = '';
+
+      // Isi ulang dropdown pilih nasabah di Tab 3 (Laporan & Cetak)
+      if (selectCetak) {
+        selectCetak.innerHTML = `<option value="">-- Pilih Nama Peserta (${data.length} data) --</option>` +
+          data.map(p => `<option value="${p.id}">${p.nama_pemohon} — ${rupiah(p.plafon)} (${p.tenor} bln) [${p.status}]</option>`).join('');
+        if (idTerpilihSebelumnya) selectCetak.value = idTerpilihSebelumnya;
+      }
+
+      let totPlafon = 0, totPiutang = 0, totTertagih = 0;
+
+      data.forEach(item => {
+        if (item.status !== 'MENUNGGU_ACC') {
+          totPlafon += Number(item.plafon);
+          totPiutang += Number(item.sisa_tagihan);
+          totTertagih += (Number(item.total_tagihan) - Number(item.sisa_tagihan));
+        }
+
+        const angsuranAkhir = item.tenor > 1
+          ? Number((Number(item.total_tagihan) - (Number(item.angsuran_per_bulan) * (item.tenor - 1))).toFixed(2))
+          : Number(item.total_tagihan);
+
+        const infoAkhir = (item.tenor > 1 && Math.abs(angsuranAkhir - Number(item.angsuran_per_bulan)) > 0.01)
+          ? `<div class="text-xs text-slate-500">Akhir: ${rupiah(angsuranAkhir)}</div>`
+          : '';
+
+        const labelMargin = item.tipe_margin === 'KESELURUHAN'
+          ? `${item.persen_margin}% total`
+          : `${item.persen_margin}%/bln`;
+
+        let badge = '<span class="bg-amber-100 text-amber-800 px-2 py-1 rounded text-xs font-bold">AKTIF</span>';
+        let rowBg = 'hover:bg-slate-50';
+        let btnAcc = `<button disabled class="bg-slate-200 text-slate-400 px-2.5 py-1 rounded text-xs font-bold cursor-not-allowed" title="Sudah di-ACC">ACC</button>`;
+        let btnBayar = '';
+
+        if (item.status === 'LUNAS') {
+          badge = '<span class="bg-emerald-100 text-emerald-800 px-2 py-1 rounded text-xs font-bold">LUNAS</span>';
+        } else if (item.status === 'MENUNGGU_ACC') {
+          badge = '<span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-bold">MENUNGGU ACC</span>';
+          rowBg = 'bg-blue-50/50 hover:bg-blue-50';
+          btnAcc = `<button onclick="accPembiayaan('${item.id}')" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded text-xs font-bold">ACC</button>`;
+        } else {
+          btnBayar = `<button onclick="bayarAngsuran('${item.id}', ${item.angsuran_per_bulan}, ${item.sisa_tagihan})" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded text-xs font-bold">Bayar</button>`;
+        }
+
+        tbody.innerHTML += `
+          <tr class="${rowBg}">
+            <td class="p-3">
+              <div class="font-bold">${item.nama_pemohon}</div>
+              <div class="text-xs text-slate-500">${bersihkanNomorHp(item.no_hp) || '-'} | Tgl: ${item.tanggal_akad}</div>
+            </td>
+            <td class="p-3">
+              <div>${rupiah(item.plafon)}</div>
+              <div class="text-xs text-slate-500">${item.tenor} bln (${labelMargin})</div>
+            </td>
+            <td class="p-3">
+              <div class="font-semibold">${rupiah(item.angsuran_per_bulan)}</div>
+              ${infoAkhir}
+            </td>
+            <td class="p-3 font-bold text-rose-700">${rupiah(item.sisa_tagihan)}</td>
+            <td class="p-3">${badge}</td>
+            <td class="p-3 text-center whitespace-nowrap">
+              <div class="flex justify-center gap-1">
+                ${btnAcc}
+                ${btnBayar}
+                <button onclick="cetakStruk('${item.id}')" class="bg-slate-700 hover:bg-slate-800 text-white px-2.5 py-1 rounded text-xs">Cetak</button>
+                <button onclick="bukaModalEdit('${item.id}')" class="bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 rounded text-xs">Edit</button>
+                <button onclick="hapusPembiayaan('${item.id}')" class="bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 rounded text-xs">Hapus</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      });
+
+      document.getElementById('lap-plafon').textContent = rupiah(totPlafon);
+      document.getElementById('lap-tertagih').textContent = rupiah(totTertagih);
+      document.getElementById('lap-piutang').textContent = rupiah(totPiutang);
+      cekBadgePending();
+    }
+
+    // Setujui (ACC) Pengajuan Peserta
+    async function accPembiayaan(id) {
+      const item = dataPembiayaan.find(p => p.id === id);
+      if (!item) return;
+      if (!confirm(`Setujui (ACC) pengajuan atas nama "${item.nama_pemohon}" sebesar ${rupiah(item.plafon)} (${item.tenor} bulan)?`)) return;
+
+      const hariIni = new Date().toISOString().split('T')[0];
+      const { error } = await db
+        .from('pembiayaan')
+        .update({ status: 'AKTIF', tanggal_akad: hariIni })
+        .eq('id', id);
+
+      if (!error) {
+        alert('Pengajuan berhasil di-ACC dan status sekarang AKTIF!');
+        muatDataPembiayaan();
+      } else {
+        alert('Gagal melakukan ACC: ' + error.message);
+      }
+    }
+
+    // Edit Data Nasabah
+    function bukaModalEdit(id) {
+      const item = dataPembiayaan.find(p => p.id === id);
+      if (!item) return;
+      document.getElementById('edit-id').value = item.id;
+      document.getElementById('edit-nama').value = item.nama_pemohon;
+      document.getElementById('edit-hp').value = bersihkanNomorHp(item.no_hp);
+      document.getElementById('edit-tanggal').value = item.tanggal_akad;
+      document.getElementById('edit-status').value = item.status;
+      document.getElementById('modal-edit').classList.remove('hidden');
+    }
+
+    function tutupModalEdit() {
+      document.getElementById('modal-edit').classList.add('hidden');
+    }
+
+    document.getElementById('form-edit').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('edit-id').value;
+      const noHpBersih = bersihkanNomorHp(document.getElementById('edit-hp').value);
+
+      const payload = {
+        nama_pemohon: document.getElementById('edit-nama').value,
+        no_hp: noHpBersih,
+        tanggal_akad: document.getElementById('edit-tanggal').value,
+        status: document.getElementById('edit-status').value
+      };
+      const { error } = await db.from('pembiayaan').update(payload).eq('id', id);
+      if (!error) {
+        tutupModalEdit();
+        alert('Data nasabah berhasil diperbarui!');
+        muatDataPembiayaan();
+      } else {
+        alert('Gagal memperbarui: ' + error.message);
+      }
+    });
+
+    // Hapus Data Pembiayaan
+    async function hapusPembiayaan(id) {
+      const item = dataPembiayaan.find(p => p.id === id);
+      if (!item) return;
+      if (!confirm(`Yakin ingin menghapus data pembiayaan atas nama "${item.nama_pemohon}"?\nSeluruh riwayat angsurannya juga akan terhapus.`)) return;
+
+      const { error } = await db.from('pembiayaan').delete().eq('id', id);
+      if (!error) {
+        alert('Data pembiayaan berhasil dihapus!');
+        muatDataPembiayaan();
+      } else {
+        alert('Gagal menghapus: ' + error.message);
+      }
+    }
+
+    // Proses Pembayaran Angsuran
+    async function bayarAngsuran(id, nominalDefault, sisaTagihan) {
+      const saranNominal = Math.min(Number(nominalDefault), Number(sisaTagihan));
+      const input = prompt(`Masukkan nominal pembayaran angsuran (Sisa tagihan: ${rupiah(sisaTagihan)}):`, saranNominal);
+      if (!input) return;
+      const bayar = parseFloat(input.replace(',', '.'));
+      if (isNaN(bayar) || bayar <= 0) return alert('Nominal tidak valid!');
+
+      const { count } = await db.from('angsuran').select('*', { count: 'exact', head: true }).eq('pembiayaan_id', id);
+      const angsuranKe = (count || 0) + 1;
+
+      const { error: errInsert } = await db.from('angsuran').insert([{ pembiayaan_id: id, angsuran_ke: angsuranKe, jumlah_bayar: bayar }]);
+      if (errInsert) return alert('Gagal mencatat angsuran: ' + errInsert.message);
+
+      const sisaBaru = Math.max(0, Number((sisaTagihan - bayar).toFixed(2)));
+      const statusBaru = sisaBaru <= 0 ? 'LUNAS' : 'AKTIF';
+      await db.from('pembiayaan').update({ sisa_tagihan: sisaBaru, status: statusBaru }).eq('id', id);
+
+      alert(`Pembayaran angsuran ke-${angsuranKe} sebesar ${rupiah(bayar)} berhasil dicatat!`);
+      muatDataPembiayaan();
+    }
+
+    // 4. Cetak Rincian / Struk Nasabah (Tanpa Persentase)
+    function pilihDariDropdownCetak() {
+      const id = document.getElementById('pilih-cetak-nasabah').value;
+      if (!id) {
+        document.getElementById('area-cetak').classList.add('hidden');
+        document.getElementById('btn-print-atas').disabled = true;
+        return;
+      }
+      cetakStruk(id);
+    }
+
+    async function cetakStruk(id) {
+      if (!db || !id) return;
+
+      // Pastikan data daftar tersedia agar dropdown terisi semua peserta
+      if (dataPembiayaan.length === 0) {
+        await muatDataPembiayaan();
+      }
+
+      // Ambil data persis milik ID yang diklik langsung dari database
+      const { data: item, error } = await db.from('pembiayaan').select('*').eq('id', id).single();
+      if (error || !item) {
+        return alert('Data peserta tidak ditemukan.');
+      }
+
+      const { data: riwayat } = await db.from('angsuran').select('*').eq('pembiayaan_id', id).order('angsuran_ke', { ascending: true });
+
+      const angsuranAkhir = item.tenor > 1
+        ? Number((Number(item.total_tagihan) - (Number(item.angsuran_per_bulan) * (item.tenor - 1))).toFixed(2))
+        : Number(item.total_tagihan);
+
+      // Pindah ke tab laporan tanpa mereset pilihan cetak
+      tampilkanPanelTab('laporan');
+      const selectCetak = document.getElementById('pilih-cetak-nasabah');
+      if (selectCetak) selectCetak.value = id;
+      document.getElementById('btn-print-atas').disabled = false;
+
+      document.getElementById('area-cetak').classList.remove('hidden');
+      document.getElementById('cetak-tanggal').textContent = 'Dicetak pada: ' + new Date().toLocaleDateString('id-ID');
+
+      document.getElementById('cetak-detail').innerHTML = `
+        <div class="grid grid-cols-2 gap-2">
+          <div><strong>Nama Nasabah:</strong> ${item.nama_pemohon}</div>
+          <div><strong>Tanggal Akad:</strong> ${item.tanggal_akad}</div>
+          <div><strong>Plafon Pokok:</strong> ${rupiah(item.plafon)}</div>
+          <div><strong>Tenor:</strong> ${item.tenor} Bulan</div>
+          <div><strong>Biaya Admin:</strong> ${rupiah(item.biaya_admin)}</div>
+          <div><strong>Total Tagihan:</strong> ${rupiah(item.total_tagihan)}</div>
+          <div><strong>Angsuran Reguler:</strong> ${rupiah(item.angsuran_per_bulan)}</div>
+          <div><strong>Angsuran Terakhir:</strong> ${rupiah(angsuranAkhir)}</div>
+          <div class="col-span-2"><strong>Sisa Tagihan:</strong> ${rupiah(item.sisa_tagihan)} (${item.status})</div>
+        </div>
+      `;
+
+      const tbody = document.getElementById('cetak-riwayat');
+      tbody.innerHTML = riwayat && riwayat.length > 0
+        ? riwayat.map(r => `<tr><td class="border p-2 text-center">${r.angsuran_ke}</td><td class="border p-2 text-center">${r.tanggal_bayar}</td><td class="border p-2 text-right">${rupiah(r.jumlah_bayar)}</td></tr>`).join('')
+        : '<tr><td colspan="3" class="border p-2 text-center text-slate-400">Belum ada riwayat pembayaran</td></tr>';
+    }
+
+    muatPengaturan();
+  </script>
+</body>
+</html>

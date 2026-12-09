@@ -102,15 +102,27 @@
       </div>
     </section>
 
-    <!-- TAB 2: BUKU ANGSURAN & ACC PENGAJUAN -->
+    <!-- TAB 2: BUKU ANGSURAN, VERIFIKASI BUKTI TRANSFER & ACC PENGAJUAN -->
     <section id="tab-angsuran" class="tab-content hidden bg-white p-6 rounded-lg shadow no-print">
       <div class="flex flex-wrap justify-between items-center gap-2 mb-4 border-b pb-2">
         <div>
           <h2 class="text-lg font-bold">Daftar Pengajuan, Pembiayaan & Angsuran</h2>
-          <p class="text-xs text-slate-500">Klik tombol <strong>ACC</strong> pada jajaran aksi untuk menyetujui pengajuan peserta.</p>
+          <p class="text-xs text-slate-500">Klik tombol <strong>ACC</strong> untuk menyetujui pengajuan, atau verifikasi bukti transfer peserta di bawah.</p>
         </div>
         <button onclick="muatDataPembiayaan()" class="text-sm bg-slate-200 hover:bg-slate-300 px-3 py-1.5 rounded font-medium">Muat Ulang</button>
       </div>
+
+      <!-- Panel Bukti Transfer Peserta Menunggu Verifikasi -->
+      <div id="box-konfirmasi-bayar" class="mb-6 bg-amber-50/70 border border-amber-300 rounded-lg p-4">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-bold text-sm text-amber-900">Bukti Transfer Peserta Menunggu Verifikasi</h3>
+          <span id="badge-bukti-pending" class="bg-amber-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="daftar-bukti-admin" class="space-y-2 text-xs">
+          <div class="text-slate-400">Memuat data bukti transfer...</div>
+        </div>
+      </div>
+
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-left border-collapse">
           <thead class="bg-slate-100 border-b">
@@ -267,11 +279,13 @@
   </div>
 
   <script>
-    // ==========================================
+     // ==========================================
     // KONFIGURASI SUPABASE (GANTI DENGAN MILIK ANDA)
     // ==========================================
     const SUPABASE_URL = 'https://mipdtnqhzgojqrnutodz.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_7O0KknrfEv8I_izNN6AvQA_dY5JCHnw';
+    // Ganti dengan URL Web App Google Apps Script Anda (berakhiran /exec)
+    const GAS_UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbxvW2I9xqMD-bOTlHFqq3LUBroVrxN4_DWco6cxg6zQW3Am0wOWFEneYoSnZnr0YSld/exec';
 
     const SQL_SETUP = `-- Jalankan SQL ini di Supabase SQL Editor
 CREATE TABLE IF NOT EXISTS pengaturan (
@@ -318,17 +332,30 @@ CREATE TABLE IF NOT EXISTS angsuran (
   tanggal_bayar DATE DEFAULT CURRENT_DATE
 );
 
+CREATE TABLE IF NOT EXISTS konfirmasi_bayar (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pembiayaan_id UUID REFERENCES pembiayaan(id) ON DELETE CASCADE,
+  nominal_transfer NUMERIC(15,2) NOT NULL,
+  bukti_url TEXT NOT NULL,
+  catatan TEXT,
+  status TEXT NOT NULL DEFAULT 'MENUNGGU_VERIFIKASI',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
 ALTER TABLE pengaturan DISABLE ROW LEVEL SECURITY;
 ALTER TABLE pembiayaan DISABLE ROW LEVEL SECURITY;
 ALTER TABLE angsuran DISABLE ROW LEVEL SECURITY;
+ALTER TABLE konfirmasi_bayar DISABLE ROW LEVEL SECURITY;
 
 GRANT ALL ON TABLE pengaturan TO anon, authenticated;
 GRANT ALL ON TABLE pembiayaan TO anon, authenticated;
-GRANT ALL ON TABLE angsuran TO anon, authenticated;`;
+GRANT ALL ON TABLE angsuran TO anon, authenticated;
+GRANT ALL ON TABLE konfirmasi_bayar TO anon, authenticated;`;
 
     let db = null;
     let config = { tipe_margin: 'BULANAN', persen_margin: 1.5, pembulatan_angsuran: 1000, tenor_tersedia: '3,6,12,24' };
     let dataPembiayaan = [];
+    let daftarBuktiPending = [];
 
     const bersihkanNomorHp = (teks) => (teks || '').replace(/\D/g, '');
 
@@ -446,10 +473,15 @@ GRANT ALL ON TABLE angsuran TO anon, authenticated;`;
 
     async function cekBadgePending() {
       if (!db) return;
-      const { count } = await db.from('pembiayaan').select('*', { count: 'exact', head: true }).eq('status', 'MENUNGGU_ACC');
+      const { count: countAcc } = await db.from('pembiayaan').select('*', { count: 'exact', head: true }).eq('status', 'MENUNGGU_ACC');
+      let countBukti = 0;
+      const { count: cBukti, error: errBukti } = await db.from('konfirmasi_bayar').select('*', { count: 'exact', head: true }).eq('status', 'MENUNGGU_VERIFIKASI');
+      if (!errBukti && cBukti) countBukti = cBukti;
+
+      const totalPending = (countAcc || 0) + countBukti;
       const badge = document.getElementById('badge-pending');
-      if (count && count > 0) {
-        badge.textContent = count;
+      if (totalPending > 0) {
+        badge.textContent = totalPending;
         badge.classList.remove('hidden');
       } else {
         badge.classList.add('hidden');
@@ -575,6 +607,114 @@ GRANT ALL ON TABLE angsuran TO anon, authenticated;`;
       }
     });
 
+    // Muat Bukti Transfer Peserta Menunggu Verifikasi
+    async function muatBuktiTransferAdmin(listPembiayaan) {
+      const wadah = document.getElementById('daftar-bukti-admin');
+      const badgeBukti = document.getElementById('badge-bukti-pending');
+      if (!db || !wadah) return;
+
+      const { data, error } = await db
+        .from('konfirmasi_bayar')
+        .select('*')
+        .eq('status', 'MENUNGGU_VERIFIKASI')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        badgeBukti.textContent = '0';
+        wadah.innerHTML = `<div class="text-slate-400">Tabel konfirmasi_bayar belum tersedia atau belum dijalankan di SQL Editor.</div>`;
+        return;
+      }
+
+      daftarBuktiPending = data || [];
+      badgeBukti.textContent = daftarBuktiPending.length;
+
+      if (daftarBuktiPending.length === 0) {
+        wadah.innerHTML = `<div class="text-slate-500">Tidak ada bukti transfer yang menunggu verifikasi.</div>`;
+        return;
+      }
+
+      const mapPembiayaan = new Map((listPembiayaan || []).map(p => [p.id, p]));
+
+      wadah.innerHTML = daftarBuktiPending.map(k => {
+        const nasabah = mapPembiayaan.get(k.pembiayaan_id);
+        const nama = nasabah ? nasabah.nama_pemohon : 'Peserta';
+        const sisa = nasabah ? Number(nasabah.sisa_tagihan) : 0;
+        const tgl = k.created_at ? new Date(k.created_at).toLocaleDateString('id-ID') : '-';
+
+        return `
+          <div class="bg-white border border-amber-200 rounded-lg p-3 flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <div class="font-bold text-slate-800">${nama} — <span class="text-emerald-700">${rupiah(k.nominal_transfer)}</span></div>
+              <div class="text-slate-500">Tgl: ${tgl} • Sisa Tagihan Saat Ini: <strong>${rupiah(sisa)}</strong>${k.catatan ? ` • Catatan: <em>${k.catatan}</em>` : ''}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <a href="${k.bukti_url}" target="_blank" rel="noopener noreferrer" class="bg-slate-700 hover:bg-slate-800 text-white px-2.5 py-1 rounded font-semibold">Lihat Bukti</a>
+              <button onclick="verifikasiBuktiBayar('${k.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded font-bold">Verifikasi & Catat</button>
+              <button onclick="tolakBuktiBayar('${k.id}')" class="bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 rounded font-bold">Tolak</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Verifikasi Bukti Transfer -> Catat Angsuran & Potong Sisa Tagihan
+    async function verifikasiBuktiBayar(konfirmasiId) {
+      const bukti = daftarBuktiPending.find(b => b.id === konfirmasiId);
+      if (!bukti) return;
+      const nasabah = dataPembiayaan.find(p => p.id === bukti.pembiayaan_id);
+      if (!nasabah) return alert('Data pembiayaan peserta tidak ditemukan.');
+
+      const input = prompt(
+        `Verifikasi pembayaran atas nama "${nasabah.nama_pemohon}"\nSisa tagihan saat ini: ${rupiah(nasabah.sisa_tagihan)}\nKonfirmasi nominal yang masuk (Rp):`,
+        bukti.nominal_transfer
+      );
+      if (!input) return;
+      const nominalSah = parseFloat(input.replace(',', '.'));
+      if (isNaN(nominalSah) || nominalSah <= 0) return alert('Nominal pembayaran tidak valid!');
+
+      const { count } = await db.from('angsuran').select('*', { count: 'exact', head: true }).eq('pembiayaan_id', nasabah.id);
+      const angsuranKe = (count || 0) + 1;
+
+      const { error: errAng } = await db.from('angsuran').insert([{
+        pembiayaan_id: nasabah.id,
+        angsuran_ke: angsuranKe,
+        jumlah_bayar: nominalSah
+      }]);
+      if (errAng) return alert('Gagal mencatat angsuran: ' + errAng.message);
+
+      const sisaBaru = Math.max(0, Number((Number(nasabah.sisa_tagihan) - nominalSah).toFixed(2)));
+      const statusBaru = sisaBaru <= 0 ? 'LUNAS' : 'AKTIF';
+
+      const { error: errPem } = await db
+        .from('pembiayaan')
+        .update({ sisa_tagihan: sisaBaru, status: statusBaru })
+        .eq('id', nasabah.id);
+      if (errPem) return alert('Gagal memperbarui sisa tagihan: ' + errPem.message);
+
+      await db
+        .from('konfirmasi_bayar')
+        .update({ status: 'DISETUJUI' })
+        .eq('id', konfirmasiId);
+
+      alert(`Bukti diverifikasi! Angsuran ke-${angsuranKe} sebesar ${rupiah(nominalSah)} tercatat.`);
+      muatDataPembiayaan();
+    }
+
+    // Tolak Bukti Transfer
+    async function tolakBuktiBayar(konfirmasiId) {
+      if (!confirm('Yakin ingin menolak bukti transfer ini?')) return;
+      const { error } = await db
+        .from('konfirmasi_bayar')
+        .update({ status: 'DITOLAK' })
+        .eq('id', konfirmasiId);
+      if (!error) {
+        alert('Bukti transfer ditandai DITOLAK.');
+        muatDataPembiayaan();
+      } else {
+        alert('Gagal menolak bukti: ' + error.message);
+      }
+    }
+
     // 3. Muat Daftar Pembiayaan & Laporan
     async function muatDataPembiayaan() {
       if (!db) return;
@@ -593,6 +733,7 @@ GRANT ALL ON TABLE angsuran TO anon, authenticated;`;
         document.getElementById('lap-plafon').textContent = rupiah(0);
         document.getElementById('lap-tertagih').textContent = rupiah(0);
         document.getElementById('lap-piutang').textContent = rupiah(0);
+        await muatBuktiTransferAdmin([]);
         cekBadgePending();
         return;
       }
@@ -600,6 +741,8 @@ GRANT ALL ON TABLE angsuran TO anon, authenticated;`;
       data.sort((a, b) => (a.status === 'MENUNGGU_ACC' ? -1 : 1) - (b.status === 'MENUNGGU_ACC' ? -1 : 1));
       dataPembiayaan = data;
       tbody.innerHTML = '';
+
+      await muatBuktiTransferAdmin(data);
 
       // Isi ulang dropdown pilih nasabah di Tab 3 (Laporan & Cetak)
       if (selectCetak) {
